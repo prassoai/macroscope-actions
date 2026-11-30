@@ -894,6 +894,26 @@ result_path() {
   [ "$status" -eq 0 ]
 }
 
+# Requirement: a start refused while the backend is still discovering the agent
+# waits out its Retry-After and replays the creation request byte for byte, so
+# the retry carries the same idempotency key and reattaches to the discovery
+# already running rather than starting a second run.
+@test "start retries a 503 after its retry-after with an unchanged request" {
+  sleep() { printf 'slept %s\n' "$1"; SECONDS=$((SECONDS + $1)); }
+  enqueue_response 200 "$(oidc_body)"
+  enqueue_response 503 '{"reason":"agent_discovery_in_progress","error":"discovery did not finish within 20s"}' $'Retry-After: 7\r\n'
+  enqueue_response 202 "$(start_body)"
+  enqueue_response 200 "$(success_body)"
+
+  run run_action
+
+  [ "$status" -eq 0 ]
+  [ "$(cat "$MOCK_INDEX_FILE")" -eq 4 ]
+  [[ "$output" == *"slept 7"* ]]
+  [ "$(grep -c '"repository"' "$MOCK_CALLS")" -eq 2 ]
+  grep '"repository"' "$MOCK_CALLS" | jq -se '.[0] == .[1]' >/dev/null
+}
+
 # Requirement: poll-only recovery cannot replay a rejected creation request.
 @test "start still fails immediately on 401" {
   enqueue_response 200 "$(oidc_body)"
