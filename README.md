@@ -201,8 +201,8 @@ check in branch protection if you want its result to block merging.
 | `repository` | yes | | Repository in `owner/name` form; must match the job's GitHub identity. |
 | `review` | no | `cra` | `cra` for a configured agent; `approvability` for Approvability. |
 | `agent` | for `cra` | | Agent title. Omit for Approvability. |
-| `commit` | outside PR events for Approvability | PR head for Approvability; `${{ github.sha }}` for CRA | Full 40-character target commit SHA. Explicit values override the default. Approvability does not default to the PR's synthetic merge commit. |
-| `base` | for Approvability or diff agents | | Full 40-character base commit SHA. |
+| `commit` | outside PR events for Approvability | PR head for Approvability; `${{ github.sha }}` for CRA | Full target commit SHA, passed to Macroscope as given; Macroscope validates it and the step fails with its error if it is not a full SHA. Explicit values override the default. Approvability does not default to the PR's synthetic merge commit. |
+| `base` | for Approvability or diff agents | | Full base commit SHA from the same repository as `commit`, validated by Macroscope like `commit`. |
 | `pull-request` | for Approvability or PR metadata agents | | PR number. Also needed for tools that act on a PR. |
 | `scopes` | no | omitted | JSON array for scoped Approvability; requires separate repository enablement. See scope limits above. |
 | `fail-on` | no | `failure` | When a review result fails the step; see below. |

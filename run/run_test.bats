@@ -345,6 +345,25 @@ result_path() {
   grep -Fq 'Preview: would approve' "$GITHUB_STEP_SUMMARY"
 }
 
+# Requirement: a SHA-256 repository's PR head and base are 64 hex characters,
+# and Approvability must forward them to Back unchanged rather than rejecting
+# every job in that repository before it reaches Back.
+@test "Approvability forwards 64-character SHA-256 commit and base" {
+  IN_REVIEW=approvability
+  IN_AGENT=
+  IN_PULL_REQUEST=12
+  IN_COMMIT=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+  IN_BASE=FEDCBA9876543210FEDCBA9876543210FEDCBA9876543210FEDCBA9876543210
+  enqueue_response 200 "$(oidc_body)"
+  enqueue_response 202 "$(start_body)"
+  enqueue_response 200 "$(success_body)"
+
+  run run_action
+
+  [ "$status" -eq 0 ]
+  sed -n '/^{"repository":/p' "$MOCK_CALLS" | jq -e --arg head "$IN_COMMIT" --arg base "$IN_BASE" '.commit == $head and .base == $base'
+}
+
 # Requirement: an omitted Approvability commit uses the actual PR head, never
 # the synthetic merge SHA supplied by GitHub on pull_request workflows.
 @test "Approvability defaults to the PR head rather than the merge commit" {
@@ -416,11 +435,32 @@ result_path() {
   done
 }
 
+# Requirement: Back owns commit and base format. The Action passes them through
+# as given, so a format change needs no re-pin, and fails the step with Back's
+# own 422 message so the customer can see what to fix.
+@test "Approvability passes commit and base to Back and shows its 422" {
+  IN_REVIEW=approvability
+  IN_AGENT=
+  IN_PULL_REQUEST=12
+  IN_COMMIT=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+  IN_BASE=not-a-sha
+  enqueue_response 200 "$(oidc_body)"
+  enqueue_response 422 '{"error":"base must be a 40- or 64-character Git commit SHA"}'
+
+  run run_action
+
+  [ "$status" -eq 1 ]
+  [ "$(cat "$MOCK_INDEX_FILE")" -eq 2 ]
+  sed -n '/^{"repository":/p' "$MOCK_CALLS" | jq -e --arg head "$IN_COMMIT" '.commit == $head and .base == "not-a-sha"'
+  [[ "$output" == *"::error::Macroscope start HTTP 422: base must be a 40- or 64-character Git commit SHA"* ]]
+  [ ! -s "$GITHUB_OUTPUT" ]
+}
+
 # Requirement: unsupported selection and incomplete Approvability inputs fail
 # locally before minting OIDC or making any authenticated start request.
 @test "invalid review selection and Approvability inputs make no HTTP calls" {
   local invalid
-  for invalid in review missing-review agent missing-base missing-pr invalid-base invalid-head zero-pr; do
+  for invalid in review missing-review agent missing-base missing-pr zero-pr; do
     IN_REVIEW=approvability
     IN_AGENT=
     IN_PULL_REQUEST=12
@@ -432,8 +472,6 @@ result_path() {
       agent) IN_AGENT=Audit ;;
       missing-base) IN_BASE= ;;
       missing-pr) IN_PULL_REQUEST= ;;
-      invalid-base) IN_BASE=not-a-sha ;;
-      invalid-head) IN_COMMIT=not-a-sha ;;
       zero-pr) IN_PULL_REQUEST=0 ;;
     esac
 

@@ -171,7 +171,7 @@ start_run() {
   printf '%s' "$payload" >"${output}.request"
   write_json_auth_config "$config" "$oidc" "$IN_ACTION_VERSION"
   request_or_retry POST "$(url_join "$IN_API_URL" "/api/v1/github-actions/agent-runs")" "${output}.request" "$output" "$headers" "$config" "$deadline" || return $?
-  [ "$HTTP_STATUS" = 202 ] || { action_error "$(api_error_message "$output" "Macroscope start returned HTTP ${HTTP_STATUS}")"; return 1; }
+  [ "$HTTP_STATUS" = 202 ] || { action_error "Macroscope start HTTP ${HTTP_STATUS}: $(api_error_message "$output" "request failed")"; return 1; }
   valid_start_response "$output" || { action_error "Macroscope start returned a malformed response"; return 1; }
 }
 
@@ -374,7 +374,6 @@ validate_run_inputs() {
         action_error "Approvability requires base and pull-request"
         return 1
       fi
-      [[ "$IN_COMMIT" =~ ^[0-9a-fA-F]{40}$ && "$IN_BASE" =~ ^[0-9a-fA-F]{40}$ ]] || { action_error "Approvability commit and base must be 40-character Git commit SHAs"; return 1; }
       ;;
     *) action_error "review must be cra or approvability"; return 1 ;;
   esac
